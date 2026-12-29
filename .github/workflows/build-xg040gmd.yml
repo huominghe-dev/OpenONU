@@ -63,6 +63,27 @@ jobs:
           sed -i '/^[[:space:]]*ARTIFACT\//d; /^[[:space:]]*ARTIFACTS[[:space:]]*:=/d' \
             "target/linux/airoha/image/an7581.mk"
 
+          # Slim: drop the profile-level USB storage bundle from AN7581 DEVICE_PACKAGES,
+          # otherwise CONFIG_TARGET_PER_DEVICE_ROOTFS auto-selects block-mount,
+          # kmod-usb-storage, kmod-usb-storage-uas and kmod-fs-{ext4,vfat,exfat} as =m.
+          python3 - << 'PY'
+          from pathlib import Path
+
+          path = Path("target/linux/airoha/image/an7581.mk")
+          text = path.read_text()
+          # Clean form: remove the line continuation + variable-only last line
+          text = text.replace(" \\\n\t$(AIROHA_USB_STORAGE_PACKAGES)", "")
+          # Any remaining inline reference (e.g. other profiles, addprefix -)
+          text = text.replace("$(AIROHA_USB_STORAGE_PACKAGES)", "")
+          path.write_text(text)
+          PY
+
+          # Slim: this target config file forces CONFIG_DEBUG_INFO=y for dae BTF.
+          # Drop it so "# CONFIG_KERNEL_DEBUG_INFO is not set" really builds a
+          # non-debug kernel (DEBUG_FS stays enabled for luci-app-airoha-npu).
+          sed -i -E '/^CONFIG_DEBUG_INFO(_BTF|_BTF_MODULES)?=y$/d' \
+            "target/linux/airoha/an7581/config-7.4"
+
           cp configs/xg040gmd-slim.config .config
           make defconfig
 
@@ -82,6 +103,8 @@ jobs:
           assert_cfg 'CONFIG_TARGET_PER_DEVICE_ROOTFS=y'
           assert_not_set 'CONFIG_KERNEL_DEBUG_INFO'
           assert_not_set 'CONFIG_KERNEL_DEBUG_INFO_BTF'
+          assert_not_set 'CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES'
+          assert_cfg 'CONFIG_KERNEL_DEBUG_FS=y'
 
           # Exactly the two XG-040G-MD layouts (standard UBI + hardware-modded UBI-USB-SFP)
           assert_cfg 'CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y'
@@ -114,6 +137,7 @@ jobs:
           assert_cfg 'CONFIG_PACKAGE_luci-app-iptv=y'
           assert_cfg 'CONFIG_PACKAGE_luci-app-sqm=y'
           assert_cfg 'CONFIG_PACKAGE_luci-app-ttyd=y'
+          assert_cfg 'CONFIG_PACKAGE_luci-ssl=y'
           assert_cfg 'CONFIG_PACKAGE_luci-theme-openonu=y'
           assert_cfg 'CONFIG_PACKAGE_kmod-nft-fullcone=y'
           assert_cfg 'CONFIG_PACKAGE_kmod-nft-offload=y'
